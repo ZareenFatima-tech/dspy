@@ -207,7 +207,12 @@ class ParallelExecutor:
                 )
 
                 def all_done() -> bool:
-                    return all(result is not _UNSET for result in results)
+                    # A failed index is done even though its slot stays _UNSET:
+                    # a resubmitted attempt may still fill it, but the run must
+                    # not wait on the original straggler once every other index
+                    # has a result.
+                    failed = set(self.failed_indices)
+                    return all(result is not _UNSET or idx in failed for idx, result in enumerate(results))
 
                 while futures_set and not self.cancel_jobs.is_set():
                     if all_done():
@@ -292,9 +297,10 @@ class ParallelExecutor:
             vals = [result[-1] for result in results if result is not _UNSET and result is not None]
             self._update_progress(pbar, sum(vals), len(vals))
         else:
+            failed = set(self.failed_indices)
             self._update_progress(
                 pbar,
-                len([result for result in results if result is not _UNSET]),
+                len([idx for idx, result in enumerate(results) if result is not _UNSET or idx in failed]),
                 total,
             )
 
