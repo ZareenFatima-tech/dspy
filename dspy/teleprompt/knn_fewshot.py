@@ -1,3 +1,4 @@
+import inspect
 import types
 from typing import Any
 
@@ -55,15 +56,20 @@ class KNNFewShot(Teleprompter):
     def compile(self, student, *, teacher=None):
         student_copy = student.reset_copy()
 
-        def forward_pass(_, **kwargs):
-            knn_trainset = self.KNN(**kwargs)
+        def forward_pass(_, *args, **kwargs):
+            # Preserve the student's calling convention: a module whose
+            # forward() takes positional arguments must stay callable
+            # positionally after compilation. Bind the arguments to the
+            # student's signature so the KNN query still gets named inputs.
+            bound = inspect.signature(student.forward).bind_partial(*args, **kwargs)
+            knn_trainset = self.KNN(**bound.arguments)
             few_shot_bootstrap = BootstrapFewShot(**self.few_shot_bootstrap_args)
             compiled_program = few_shot_bootstrap.compile(
                 student,
                 teacher=teacher,
                 trainset=knn_trainset,
             )
-            return compiled_program(**kwargs)
+            return compiled_program(*args, **kwargs)
 
         student_copy.forward = types.MethodType(forward_pass, student_copy)
         return student_copy
