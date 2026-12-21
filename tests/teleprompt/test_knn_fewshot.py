@@ -64,3 +64,31 @@ def _test_knn_few_shot_compile(setup_knn_few_shot):
     # Validate that the output corresponds to one of the expected DummyLM responses
     # This assumes the compiled_student's forward method will execute the predictor with the given query
     assert output in ["Madrid", "10"], "The compiled student did not return the correct output based on the query"
+
+
+class PositionalModule(dspy.Module):
+    def forward(self, question):
+        return dspy.Prediction(answer=question)
+
+    def reset_copy(self):
+        return PositionalModule()
+
+
+def test_knn_few_shot_compiled_forward_accepts_positional_args(setup_knn_few_shot, monkeypatch):
+    """Compilation must preserve a positional forward() calling convention,
+    as shown in the KNNFewShot usage example."""
+    import dspy.teleprompt.knn_fewshot as knn_fewshot_module
+
+    class FakeBootstrapFewShot:
+        def __init__(self, **kwargs):
+            pass
+
+        def compile(self, student, teacher=None, trainset=None):
+            return student
+
+    monkeypatch.setattr(knn_fewshot_module, "BootstrapFewShot", FakeBootstrapFewShot)
+
+    compiled = setup_knn_few_shot.compile(PositionalModule())
+
+    assert compiled.forward("hello").answer == "hello"
+    assert compiled.forward(question="hi").answer == "hi"
