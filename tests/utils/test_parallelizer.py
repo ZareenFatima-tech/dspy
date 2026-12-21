@@ -252,3 +252,30 @@ def test_none_returning_tasks_are_counted_as_complete(num_threads):
 
     assert results == [None] * len(data)
     assert update_progress.call_args == mock.call(mock.ANY, len(data), len(data))
+
+
+def test_straggler_resubmission_not_blocked_by_failed_example():
+    """A failed example must count as done: once its straggler sibling is
+    resubmitted and finishes, the run ends instead of waiting on the
+    original hung call."""
+    attempts = collections.Counter()
+    lock = threading.Lock()
+
+    def task(item):
+        with lock:
+            attempts[item] += 1
+            attempt = attempts[item]
+        if item == "slow" and attempt == 1:
+            time.sleep(2.5)
+        if item == "bad":
+            raise ValueError("parse error")
+        return item
+
+    executor = ParallelExecutor(num_threads=4, timeout=0.3, disable_progress_bar=True)
+    start = time.time()
+    results = executor.execute(task, ["a", "slow", "bad", "c"])
+    elapsed = time.time() - start
+
+    assert results == ["a", "slow", None, "c"]
+    assert executor.failed_indices == [2]
+    assert elapsed < 2.0, f"run waited on the original straggler ({elapsed:.1f}s)"
